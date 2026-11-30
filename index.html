@@ -42,6 +42,16 @@ header p{margin:2px 0 0;color:var(--muted);font-size:13px}
 .sheet h2 small{font:500 12px var(--sans);color:var(--muted)}
 .fields{display:grid;grid-template-columns:repeat(2,1fr);gap:10px 12px}
 .fields.three{grid-template-columns:repeat(3,1fr)}
+.kind{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.kind small{display:block;font-size:11px;font-weight:500}
+.kind button{font:700 12.5px var(--sans);padding:7px 2px;border-radius:8px;border:1.5px solid var(--rule);background:var(--sheet);color:var(--muted);cursor:pointer;line-height:1.3}
+.kind button[aria-checked="true"]{border-color:var(--ink);color:var(--ink);background:var(--paper)}
+.mode.three{grid-template-columns:repeat(3,1fr)}
+.mode.three button{font-size:12.5px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font:700 13px var(--sans);padding:6px 11px;border-radius:999px;border:1.5px solid var(--rule);background:var(--sheet);color:var(--muted);cursor:pointer}
+.chip.ok{border-color:var(--good);color:var(--good)}
+.chip.ng{border-style:dashed}
 .grp{display:flex;flex-direction:column;gap:6px}
 .gl{font-size:11.5px;font-weight:700;color:var(--muted);letter-spacing:.08em}
 .mode{display:grid;grid-template-columns:1fr 1fr;padding:3px;background:var(--paper);border:1px solid var(--rule);border-radius:10px;gap:3px}
@@ -120,7 +130,8 @@ tr.cap td{color:var(--muted)}
   <p class="note">
     しくみ：偏差値 = 50 + 10 ×（得点 − 平均）÷ 標準偏差。発表された3つの数字から逆算しています。偏差値は小数第1位で四捨五入されて発表されるため、得点が平均点に近いと誤差が大きくなります。<br>
     「順位で入力」は、得点の分布が正規分布に近いと仮定して、上位何％かから偏差値を推定しています。受験者が少ないテストや、極端に難しい・易しいテストでは誤差が大きくなります。<br>
-    4科合計の偏差値は、各教科の偏差値の平均とは一致しません。合計の平均点・得点・偏差値を「4科」タブに入れてください。
+    「国算理から推定」は、算理の平均点と得点を算数と理科から正確に求め、点数の散らばりを2科・3科の偏差値から逆算しています。仮定は「国語と理科の関係の強さは、国語と算数と同じくらい」という1点だけです。<br>
+    2科・3科・4科の偏差値は、各教科の偏差値の平均とは一致しません。成績表の合計欄の平均点・得点・偏差値を「合計」タブに入れてください。
   </p>
   <div class="btnrow"><button class="ghost" id="reset">入力をすべて消す</button></div>
 </div>
@@ -131,12 +142,25 @@ const SUBJ=[
   {id:"sansu",name:"算数",max:150,ex:{mean:74.8,score:88,dev:54.3}},
   {id:"shakai",name:"社会",max:100,ex:{mean:58.2,score:64,dev:53.0}},
   {id:"rika",name:"理科",max:100,ex:{mean:55.6,score:52,dev:47.9}},
-  {id:"total",name:"4科",max:500,ex:{mean:271.0,score:300,dev:55.2}},
+  {id:"total",name:"合計",max:500,ex:{mean:271.0,score:300,dev:55.2}},
 ];
 const KEY="hensachi-v1";
 let state={tab:"kokugo",data:{},example:true};
 try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.data){state=s}}catch(e){}
-SUBJ.forEach(s=>{if(!state.data[s.id])state.data[s.id]={mean:s.ex.mean,score:s.ex.score,dev:s.ex.dev,max:s.max,sd:"",target:""}});
+// 合計は「2科（国算）」「2科（算理）」「3科（国算理）」「4科」を切り替え。それぞれ別々に保存する
+const TOTALS=[
+  {id:"t2",label:"2科",sub:"国算",full:"2科（国算）",max:300,ex:{mean:157.2,score:184,dev:56.0}},
+  {id:"t2s",label:"2科",sub:"算理",full:"2科（算理）",max:250,ex:{mean:130.4,score:140,dev:52.6}},
+  {id:"t3",label:"3科",sub:"国算理",full:"3科（国算理）",max:400,ex:{mean:212.8,score:236,dev:54.4}},
+  {id:"t4",label:"4科",sub:"国算理社",full:"4科（国算理社）",max:500,ex:{mean:271.0,score:300,dev:55.2}},
+];
+if(state.data.total&&!state.data.t4){state.data.t4=state.data.total}
+delete state.data.total;
+if(!TOTALS.some(t=>t.id===state.totalKind))state.totalKind="t4";
+SUBJ.filter(s=>s.id!=="total").forEach(s=>{if(!state.data[s.id])state.data[s.id]={mean:s.ex.mean,score:s.ex.score,dev:s.ex.dev,max:s.max,sd:"",target:""}});
+TOTALS.forEach(t=>{if(!state.data[t.id])state.data[t.id]={mean:t.ex.mean,score:t.ex.score,dev:t.ex.dev,max:t.max,sd:"",target:""}});
+const dkey=()=>state.tab==="total"?state.totalKind:state.tab;
+const curTotal=()=>TOTALS.find(t=>t.id===state.totalKind);
 function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}}
 
 const num=v=>{const n=parseFloat(String(v).replace(/[^\d.\-]/g,""));return isFinite(n)?n:null};
@@ -154,7 +178,33 @@ function invNorm(p){
   if(p>1-pl){q=Math.sqrt(-2*Math.log(1-p));return-(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((e[0]*q+e[1])*q+e[2])*q+e[3])*q+1)}
   q=p-0.5;r=q*q;return(((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1);
 }
+// 算理の合計偏差値を、国語・算数・理科と2科（国算）・3科（国算理）の数字から推定する
+const EST_SRC=[["kokugo","国語"],["sansu","算数"],["rika","理科"],["t2","2科（国算）"],["t3","3科（国算理）"]];
+function calcEst(){
+  const R={},missing=[],fifty=[];
+  EST_SRC.forEach(([k,n])=>{const r=calc(state.data[k]);if(r.fifty)fifty.push(n);else if(r.err)missing.push(n);else R[k]=r});
+  if(missing.length)return{err:`まだ入っていない（または数字が合わない）欄があります：${missing.join("・")}。上のボタンから入力してね。`};
+  if(fifty.length)return{err:`${fifty.join("・")}の得点が平均点と同じなので、推定できません。`};
+  const sK=R.kokugo.sd,sS=R.sansu.sd,sR=R.rika.sd;
+  // 2科の散らばり → 国語と算数の関係（共分散）
+  const cKS=(R.t2.sd**2-sK*sK-sS*sS)/2;
+  const rKS=Math.max(-1,Math.min(1,cKS/(sK*sS)));
+  // 3科の散らばり → 「国語と理科」＋「算数と理科」の関係の合計
+  const C=(R.t3.sd**2-sK*sK-sS*sS-sR*sR)/2-cKS;
+  // 仮定：国語と理科の相関 = 国語と算数の相関
+  let rSR=(C-rKS*sK*sR)/(sS*sR);
+  if(!isFinite(rSR)||rSR>1.1||rSR<-0.5)return{err:"各タブの数字のつじつまが合わないため、推定できません。数字を確認してね。"};
+  rSR=Math.max(-0.5,Math.min(1,rSR));
+  const sd=Math.sqrt(sS*sS+sR*sR+2*rSR*sS*sR);
+  const mean=R.sansu.mean+R.rika.mean,score=R.sansu.score+R.rika.score;
+  const max=((num(state.data.sansu.max)||0)+(num(state.data.rika.max)||0))||null;
+  const per=10/sd,devOf=x=>50+10*(x-mean)/sd,scoreFor=t=>mean+(t-50)*sd/10;
+  const w=EST_SRC.filter(([k])=>R[k].warn).map(([,n])=>n);
+  const warn=w.length?`${w.join("・")}の偏差値が50に近いなどの理由で、推定の誤差が大きくなります。`:null;
+  return{mean,score,dev:devOf(score),max,sd,per,devOf,scoreFor,warn,src:"推定",est:true};
+}
 function calc(d){
+  if(d.mode==="est")return calcEst();
   const rankMode=d.mode==="rank";
   const mean=num(d.mean),score=num(d.score),max=num(d.max),sdIn=null;
   let dev=num(d.dev),top=null,rankWarn=null;
@@ -199,15 +249,14 @@ function renderTabs(){
 }
 
 function renderSheet(){
-  const s=SUBJ.find(x=>x.id===state.tab),d=state.data[s.id],el=document.getElementById("sheet");
-  const rk=d.mode==="rank";
+  const s=SUBJ.find(x=>x.id===state.tab),d=state.data[dkey()],el=document.getElementById("sheet"),isT=s.id==="total";
+  const rk=d.mode==="rank",canEst=isT&&state.totalKind==="t2s",isEst=canEst&&d.mode==="est";
   el.style.setProperty("--c",C(s.id));
-  el.innerHTML=`
-   <h2>${s.name}${state.example?'<span class="ex">例の数字</span>':''}</h2>
-   <div class="mode" role="radiogroup" aria-label="入力のしかた">
-     <button type="button" role="radio" id="m-dev" aria-checked="${!rk}">偏差値で入力</button>
-     <button type="button" role="radio" id="m-rank" aria-checked="${rk}">順位で入力</button>
-   </div>
+  const chips=EST_SRC.map(([k,n])=>{const r=calc(state.data[k]);const ok=!r.err&&!r.fifty;
+    return `<button type="button" class="chip ${ok?"ok":"ng"}" data-go="${k}">${ok?"✓":"＋"} ${n}</button>`}).join("");
+  const inputs=isEst?`
+   <p class="guide">国語・算数・理科と、2科（国算）・3科（国算理）に入れた数字から、算理の偏差値を推定するよ</p>
+   <div class="grp"><span class="gl">使う数字（タップで入力画面へ）</span><div class="chips">${chips}</div></div>`:`
    <p class="guide">${rk?"受験者数・受験者平均点・満点、そしてキミの得点と順位を下の欄に入れてね":"受験者平均とその教科の満点、そしてキミの得点と偏差値を下の欄に入れてね"}</p>
    <div class="grp"><span class="gl">テスト全体</span>
      <div class="fields${rk?" three":""}">
@@ -220,25 +269,40 @@ function renderSheet(){
        <label>キミの得点<input id="f-score" inputmode="decimal" value="${d.score??""}"></label>
        ${rk?`<label>キミの順位<input id="f-rank" inputmode="numeric" value="${d.rank??""}"></label>`:`<label>キミの偏差値<input id="f-dev" inputmode="decimal" value="${d.dev??""}"></label>`}
      </div></div>
-   <button class="clear" id="clear" type="button">リセット</button>
+   <button class="clear" id="clear" type="button">リセット</button>`;
+  el.innerHTML=`
+   <h2>${isT?curTotal().full:s.name}${state.example?'<span class="ex">例の数字</span>':''}</h2>
+   ${isT?`<div class="kind" role="radiogroup" aria-label="合計の種類">${TOTALS.map(t=>`<button type="button" role="radio" data-k="${t.id}" aria-checked="${t.id===state.totalKind}">${t.label}<small>${t.sub}</small></button>`).join("")}</div>`:""}
+   <div class="mode${canEst?" three":""}" role="radiogroup" aria-label="入力のしかた">
+     <button type="button" role="radio" id="m-dev" aria-checked="${!rk&&!isEst}">偏差値で入力</button>
+     <button type="button" role="radio" id="m-rank" aria-checked="${rk}">順位で入力</button>
+     ${canEst?`<button type="button" role="radio" id="m-est" aria-checked="${isEst}">国算理から推定</button>`:""}
+   </div>
+   ${inputs}
    <div id="out"></div>`;
   ["mean","score","dev","max","n","rank"].forEach(k=>{
     const i=document.getElementById("f-"+k);if(!i)return;
     i.addEventListener("input",()=>{d[k]=i.value;state.example=false;save();renderOut();renderOv();
       el.querySelector(".ex")?.remove()});
   });
-  document.getElementById("clear").onclick=()=>{
+  el.querySelectorAll(".chip").forEach(c=>c.onclick=()=>{const k=c.dataset.go;
+    if(k.startsWith("t")){state.tab="total";state.totalKind=k}else state.tab=k;
+    save();renderTabs();renderSheet();window.scrollTo({top:0,behavior:"smooth"})});
+  const clr=document.getElementById("clear");
+  if(clr)clr.onclick=()=>{
     ["mean","score","dev","n","rank"].forEach(k=>{d[k]="";const i=document.getElementById("f-"+k);if(i)i.value=""});
     state.example=false;save();el.querySelector(".ex")?.remove();renderOut();renderOv();
     document.getElementById(rk?"f-n":"f-mean").focus()};
+  el.querySelectorAll(".kind button").forEach(b=>b.onclick=()=>{state.totalKind=b.dataset.k;save();renderSheet()});
   const setMode=m=>{if(d.mode===m||(m==="dev"&&!d.mode))return;d.mode=m;save();renderSheet();renderOv()};
   document.getElementById("m-dev").onclick=()=>setMode("dev");
   document.getElementById("m-rank").onclick=()=>setMode("rank");
+  if(canEst)document.getElementById("m-est").onclick=()=>setMode("est");
   renderOut();
 }
 
 function renderOut(){
-  const s=SUBJ.find(x=>x.id===state.tab),d=state.data[s.id],o=document.getElementById("out"),r=calc(d);
+  const d=state.data[dkey()],o=document.getElementById("out"),r=calc(d);
   const ok=!r.err&&!r.fifty;
   if(r.fifty){const di=document.getElementById("f-dev");if(di&&num(di.value)!==50){di.value="50";d.dev="50";save()}}
   // 目標偏差値の欄は、入力方法や入力の途中かどうかに関係なく、いつも同じ場所に出す
@@ -249,7 +313,7 @@ function renderOut(){
   }else if(r.err){
     below=`<div class="msg">${r.err}</div>`;
   }else{
-    const est=r.rankMode?`<div class="est"><span class="k">順位から見たキミの偏差値（推定）</span><span class="v">${f1(r.dev)}</span><span class="s">上位 ${(r.top*100).toFixed(1)}%</span></div>`:"";
+    const est=r.est?`<div class="est"><span class="k">国算理から推定したキミの算理偏差値</span><span class="v">${f1(r.dev)}</span><span class="s">算理の平均 ${f1(r.mean)}点 ／ キミ ${f1(r.score)}点</span></div>`:r.rankMode?`<div class="est"><span class="k">順位から見たキミの偏差値（推定）</span><span class="v">${f1(r.dev)}</span><span class="s">上位 ${(r.top*100).toFixed(1)}%</span></div>`:"";
     const rows=[];
     for(let p=5;p<=50;p+=5){const x=r.score+p;if(r.max&&x>r.max)break;
       rows.push(`<tr><td class="pl">+${p}点</td><td>${x}<span class="u">点</span></td><td><b>${f1(r.devOf(x))}</b><span class="diff">+${f1(p*r.per)}</span></td></tr>`);
@@ -286,7 +350,8 @@ function renderOv(){
 }
 
 document.getElementById("reset").onclick=()=>{
-  SUBJ.forEach(s=>state.data[s.id]={mean:"",score:"",dev:"",max:s.max,sd:"",target:""});
+  SUBJ.filter(s=>s.id!=="total").forEach(s=>state.data[s.id]={mean:"",score:"",dev:"",max:s.max,sd:"",target:""});
+  TOTALS.forEach(t=>state.data[t.id]={mean:"",score:"",dev:"",max:t.max,sd:"",target:""});
   state.example=false;save();renderSheet();renderOv()};
 renderTabs();renderSheet();renderOv();
 </script>
