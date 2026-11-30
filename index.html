@@ -70,6 +70,7 @@ input{font:700 18px var(--mono);width:100%;box-sizing:border-box;padding:8px 6px
 .hero .s{font-size:12px;color:var(--muted);flex-basis:100%;margin-top:-4px}
 .msg{font-size:13px;color:var(--muted);padding:10px 12px;border:1px dashed var(--rule);border-radius:8px}
 .warn{color:var(--red);font-size:12.5px}
+.rng{display:block;font:500 11px var(--sans);color:var(--muted);margin-top:2px}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--rule)}
 th{font-size:12px;color:var(--muted);font-weight:500}
@@ -125,10 +126,11 @@ tr.cap td{color:var(--muted)}
     <h3>4教科の比較（1点あたりの偏差値）</h3>
     <table id="ov"></table>
     <p class="note" style="margin:8px 0 0">1点の重みが大きい教科ほど、同じ努力で偏差値が伸びやすい教科です。</p>
+    <p class="note" id="ov-near" style="margin:4px 0 0" hidden>「約」がついた教科は、得点が平均点に近いため誤差が大きくなっています。</p>
   </section>
 
   <p class="note">
-    しくみ：偏差値 = 50 + 10 ×（得点 − 平均）÷ 標準偏差。発表された3つの数字から逆算しています。偏差値は小数第1位で四捨五入されて発表されるため、得点が平均点に近いと誤差が大きくなります。<br>
+    しくみ：偏差値 = 50 + 10 ×（得点 − 平均）÷ 標準偏差。発表された3つの数字から逆算しています。偏差値は小数第1位で四捨五入されて発表されるため、得点が平均点に近いと誤差が大きくなります。そのときは推定誤差範囲もあわせて表示します。得点が平均点とほぼ同じで散らばりが決められないときは、模試でよくある散らばり（満点の12〜25%）を仮定しています。<br>
     「順位で入力」は、得点の分布が正規分布に近いと仮定して、上位何％かから偏差値を推定しています。受験者が少ないテストや、極端に難しい・易しいテストでは誤差が大きくなります。<br>
     「国算理から推定」は、算理の平均点と得点を算数と理科から正確に求め、点数の散らばりを2科・3科の偏差値から逆算しています。仮定は「国語と理科の関係の強さは、国語と算数と同じくらい」という1点だけです。<br>
     2科・3科・4科の偏差値は、各教科の偏差値の平均とは一致しません。成績表の合計欄の平均点・得点・偏差値を「合計」タブに入れてください。
@@ -178,66 +180,110 @@ function invNorm(p){
   if(p>1-pl){q=Math.sqrt(-2*Math.log(1-p));return-(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((e[0]*q+e[1])*q+e[2])*q+e[3])*q+1)}
   q=p-0.5;r=q*q;return(((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1);
 }
+// 得点が平均点に近く、入力から点数の散らばり（標準偏差σ）を決められないときに仮定するσの範囲（満点に対する割合）
+const SD_PRIOR=[0.12,0.25];
+// 結果オブジェクトを作る。σは中心値 sd と推定誤差範囲 lo〜hi。偏差値は (ax点 → 偏差値ad) を基準に計算する
+function mkRes(o){
+  const {sd,ax,ad}=o,lo=o.lo??sd,hi=o.hi??sd;
+  const devOf=x=>ad+10*(x-ax)/sd;
+  const scoreFor=t=>ax+(t-ad)*sd/10;
+  const sort2=(a,b)=>a<=b?[a,b]:[b,a];
+  const devRange=x=>sort2(ad+10*(x-ax)/hi,ad+10*(x-ax)/lo);
+  const scoreRange=t=>sort2(ax+(t-ad)*lo/10,ax+(t-ad)*hi/10);
+  return{...o,lo,hi,per:10/sd,perLo:10/hi,perHi:10/lo,devOf,scoreFor,devRange,scoreRange};
+}
 // 算理の合計偏差値を、国語・算数・理科と2科（国算）・3科（国算理）の数字から推定する
 const EST_SRC=[["kokugo","国語"],["sansu","算数"],["rika","理科"],["t2","2科（国算）"],["t3","3科（国算理）"]];
-function calcEst(){
-  const R={},missing=[],fifty=[];
-  EST_SRC.forEach(([k,n])=>{const r=calc(state.data[k]);if(r.fifty)fifty.push(n);else if(r.err)missing.push(n);else R[k]=r});
-  if(missing.length)return{err:`まだ入っていない（または数字が合わない）欄があります：${missing.join("・")}。上のボタンから入力してね。`};
-  if(fifty.length)return{err:`${fifty.join("・")}の得点が平均点と同じなので、推定できません。`};
-  const sK=R.kokugo.sd,sS=R.sansu.sd,sR=R.rika.sd;
+// 各σから算理のσを求める（つじつまが合わなければ null）
+function estSd(S){
+  const sK=S.kokugo,sS=S.sansu,sR=S.rika;
   // 2科の散らばり → 国語と算数の関係（共分散）
-  const cKS=(R.t2.sd**2-sK*sK-sS*sS)/2;
+  const cKS=(S.t2**2-sK*sK-sS*sS)/2;
   const rKS=Math.max(-1,Math.min(1,cKS/(sK*sS)));
   // 3科の散らばり → 「国語と理科」＋「算数と理科」の関係の合計
-  const C=(R.t3.sd**2-sK*sK-sS*sS-sR*sR)/2-cKS;
+  const C=(S.t3**2-sK*sK-sS*sS-sR*sR)/2-cKS;
   // 仮定：国語と理科の相関 = 国語と算数の相関
   let rSR=(C-rKS*sK*sR)/(sS*sR);
-  if(!isFinite(rSR)||rSR>1.1||rSR<-0.5)return{err:"各タブの数字のつじつまが合わないため、推定できません。数字を確認してね。"};
+  if(!isFinite(rSR)||rSR>1.1||rSR<-0.5)return null;
   rSR=Math.max(-0.5,Math.min(1,rSR));
-  const sd=Math.sqrt(sS*sS+sR*sR+2*rSR*sS*sR);
+  return Math.sqrt(sS*sS+sR*sR+2*rSR*sS*sR);
+}
+function calcEst(){
+  const R={},missing=[];
+  EST_SRC.forEach(([k,n])=>{const r=calc(state.data[k]);if(r.err)missing.push(n);else R[k]=r});
+  if(missing.length)return{err:`まだ入っていない（または数字が合わない）欄があります：${missing.join("・")}。上のボタンから入力してね。`};
+  const S0={};EST_SRC.forEach(([k])=>S0[k]=R[k].sd);
+  const sd=estSd(S0);
+  if(sd===null)return{err:"各タブの数字のつじつまが合わないため、推定できません。数字を確認してね。"};
+  // 誤差の大きい教科があれば、そのσを範囲の両端に動かして、算理のσの範囲を求める
+  const nearK=EST_SRC.filter(([k])=>R[k].near).map(([k])=>k);
+  let lo=sd,hi=sd;
+  for(let m=0;m<(1<<nearK.length);m++){
+    const S={...S0};nearK.forEach((k,i)=>S[k]=(m>>i)&1?R[k].hi:R[k].lo);
+    const v=estSd(S);if(v!==null){lo=Math.min(lo,v);hi=Math.max(hi,v)}
+  }
   const mean=R.sansu.mean+R.rika.mean,score=R.sansu.score+R.rika.score;
   const max=((num(state.data.sansu.max)||0)+(num(state.data.rika.max)||0))||null;
-  const per=10/sd,devOf=x=>50+10*(x-mean)/sd,scoreFor=t=>mean+(t-50)*sd/10;
+  const near=nearK.length>0&&(hi-lo)/(2*sd)>0.03;
   const w=EST_SRC.filter(([k])=>R[k].warn).map(([,n])=>n);
-  const warn=w.length?`${w.join("・")}の偏差値が50に近いなどの理由で、推定の誤差が大きくなります。`:null;
-  return{mean,score,dev:devOf(score),max,sd,per,devOf,scoreFor,warn,src:"推定",est:true};
+  const warn=w.length?`${w.join("・")}の得点が平均点に近いなどの理由で、推定の誤差が大きくなります。`:null;
+  const res=mkRes({mean,score,max,sd,lo:near?lo:sd,hi:near?hi:sd,ax:mean,ad:50,near,warn,src:"推定",est:true});
+  res.dev=res.devOf(score);
+  return res;
 }
 function calc(d){
   if(d.mode==="est")return calcEst();
   const rankMode=d.mode==="rank";
-  const mean=num(d.mean),score=num(d.score),max=num(d.max),sdIn=null;
-  let dev=num(d.dev),top=null,rankWarn=null;
-  if(mean!==null&&score!==null&&Math.abs(score-mean)<1e-9)return{fifty:true,mean,score,rankMode};
+  const mean=num(d.mean),score=num(d.score),max=num(d.max);
+  let dev=num(d.dev),top=null,eLo,eHi,ePt;
+  const w=[];
   if(rankMode){
     const n=num(d.n),rk=num(d.rank);
     if(mean===null||score===null||n===null||rk===null)return{err:"受験者数・受験者平均点・キミの得点・キミの順位を入れてね。"};
     if(n<2||rk<1||rk>n)return{err:"順位は1から受験者数までの数字で入れてね。"};
     top=(rk-0.5)/n;
     const z=invNorm(1-top);
-    if(Math.abs(z)<0.05)return{err:"順位がちょうど真ん中あたりなので、計算できません。"};
-    if((score>mean)!==(z>0))return{err:`得点が平均点より${score>mean?"上":"下"}なのに、順位が${z>0?"上":"下"}半分です。数字を確認してね。`};
-    dev=50+10*z;
-    const w=[];
+    // 順位は整数なので、上位率は (順位−1)/人数 〜 順位/人数 の幅をもつ
+    ePt=10*z;eHi=10*invNorm(1-Math.max(rk-1,0.25)/n);eLo=10*invNorm(1-Math.min(rk,n-0.25)/n);
+    dev=50+ePt;
     if(n<100)w.push("受験者が100人未満なので、目安として見てください。");
     if(top<0.01||top>0.99)w.push("順位がトップ（または最後）近くなので、誤差が大きくなります。");
-    rankWarn=w.join("")||null;
+  }else{
+    if(mean===null||score===null||(dev===null&&Math.abs((score??0)-(mean??0))>=1e-9))return{err:"受験者平均点・キミの得点・キミの偏差値の3つを入れてね。"};
+    // 発表される偏差値は小数第1位で四捨五入されている → 本当の値は ±0.05 の幅をもつ
+    if(dev!==null){ePt=dev-50;eLo=ePt-0.05;eHi=ePt+0.05}
   }
-  if(mean===null||score===null||dev===null)return{err:"受験者平均点・キミの得点・キミの偏差値の3つを入れてね。"};
-  let sd,warn=null,src="逆算";
-  if(sdIn&&sdIn>0){sd=sdIn;src="入力値"}
+  const diff=score-mean,fifty=Math.abs(diff)<1e-9;
+  let sd=null,lo,hi,prior=false;
+  if(fifty){dev=50;lo=0;hi=Infinity}
   else{
-    if(Math.abs(dev-50)<0.05)return{err:"偏差値が50ちょうど（平均点と同じ）のときは計算できません。",needSd:true};
-    sd=10*(score-mean)/(dev-50);
-    if(!(sd>0))return{err:"得点と平均点の大小と、偏差値（50より上か下か）が合っていません。数字を確認してください。",needSd:true};
-    const rel=0.05/Math.abs(dev-50);
-    if(rankMode)warn=rankWarn;
-    else if(rel>0.03)warn=`平均との差が小さいため、結果に約±${Math.round(rel*100)}%の誤差があります。`;
+    // σ = 10×(得点−平均)/(偏差値−50)。偏差値の幅から σ の範囲を出す
+    const s=Math.sign(diff),a=eLo*s,b=eHi*s,eSlo=Math.min(a,b),eShi=Math.max(a,b);
+    if(!(eShi>0))return rankMode
+      ?{err:`得点が平均点より${diff>0?"上":"下"}なのに、順位が${diff>0?"下":"上"}半分です。数字を確認してね。`}
+      :{err:"得点と平均点の大小と、偏差値（50より上か下か）が合っていません。数字を確認してください。"};
+    lo=10*Math.abs(diff)/eShi;
+    hi=eSlo>0?10*Math.abs(diff)/eSlo:Infinity;
+    if(isFinite(hi))sd=10*Math.abs(diff)/(ePt*s);
   }
-  const per=10/sd;
-  const devOf=x=>50+10*(x-mean)/sd;
-  const scoreFor=t=>mean+(t-50)*sd/10;
-  return{mean,score,dev,max,sd,per,devOf,scoreFor,warn,src,rankMode,top};
+  if(!isFinite(hi)){
+    // 入力からはσの上限が決まらない → 模試でよくある散らばりを仮定する
+    if(!max||max<=0)return{err:"満点を入れてね（得点が平均点に近いときの計算に使うよ）。"};
+    const pl=SD_PRIOR[0]*max,ph=SD_PRIOR[1]*max;
+    lo=Math.max(lo,pl);hi=Math.max(ph,lo*1.25);sd=Math.sqrt(lo*hi);prior=true;
+  }
+  const near=prior||(hi-lo)/(2*sd)>0.03;
+  if(!near){lo=sd;hi=sd}
+  if(near){
+    w.unshift(prior
+      ?(fifty?"得点が平均点と同じなので、偏差値は50です。":"得点が平均点にとても近いので、")+"点数の散らばり（標準偏差）を入力から決められません。模試でよくある散らばり（満点の"+SD_PRIOR.map(v=>v*100).join("〜")+"%）を仮定して計算しています。"
+      :rankMode?"順位が真ん中に近いので、点数の散らばり（標準偏差）が正確に決まらず、誤差が大きくなります。"
+      :"得点が平均点に近いので、誤差が大きくなります（発表される偏差値は小数第1位までのため、点数の散らばりが正確に決まりません）。");
+  }
+  if(max&&lo>0.4*max)w.push("入力した数字どうしが合っていないかもしれません。確認してね。");
+  const res=mkRes({mean,score,dev,max,sd,lo,hi,ax:score,ad:dev,near,prior,fifty,warn:w.join("")||null,src:prior?"仮定":"逆算",rankMode,top});
+  if(rankMode&&near&&!fifty){const a=50+eLo,b=50+eHi;res.devLo=Math.min(a,b);res.devHi=Math.max(a,b)}
+  return res;
 }
 
 const C=id=>`var(--${id})`;
@@ -252,7 +298,7 @@ function renderSheet(){
   const s=SUBJ.find(x=>x.id===state.tab),d=state.data[dkey()],el=document.getElementById("sheet"),isT=s.id==="total";
   const rk=d.mode==="rank",canEst=isT&&state.totalKind==="t2s",isEst=canEst&&d.mode==="est";
   el.style.setProperty("--c",C(s.id));
-  const chips=EST_SRC.map(([k,n])=>{const r=calc(state.data[k]);const ok=!r.err&&!r.fifty;
+  const chips=EST_SRC.map(([k,n])=>{const r=calc(state.data[k]);const ok=!r.err;
     return `<button type="button" class="chip ${ok?"ok":"ng"}" data-go="${k}">${ok?"✓":"＋"} ${n}</button>`}).join("");
   const inputs=isEst?`
    <p class="guide">国語・算数・理科と、2科（国算）・3科（国算理）に入れた数字から、算理の偏差値を推定するよ</p>
@@ -303,23 +349,26 @@ function renderSheet(){
 
 function renderOut(){
   const d=state.data[dkey()],o=document.getElementById("out"),r=calc(d);
-  const ok=!r.err&&!r.fifty;
+  const ok=!r.err;
   if(r.fifty){const di=document.getElementById("f-dev");if(di&&num(di.value)!==50){di.value="50";d.dev="50";save()}}
   // 目標偏差値の欄は、入力方法や入力の途中かどうかに関係なく、いつも同じ場所に出す
   const tDefault=d.target||(ok?Math.ceil(r.dev)+3:60);
   let below="";
-  if(r.fifty){
-    below=`<div class="fifty"><span class="k">平均点と同じ得点なので</span><span class="v">偏差値 50</span><span class="s">得点が平均点と同じ回は、「何点上がれば偏差値がいくつ上がるか」を計算できません。</span></div>`;
-  }else if(r.err){
+  if(r.err){
     below=`<div class="msg">${r.err}</div>`;
   }else{
-    const est=r.est?`<div class="est"><span class="k">国算理から推定したキミの算理偏差値</span><span class="v">${f1(r.dev)}</span><span class="s">算理の平均 ${f1(r.mean)}点 ／ キミ ${f1(r.score)}点</span></div>`:r.rankMode?`<div class="est"><span class="k">順位から見たキミの偏差値（推定）</span><span class="v">${f1(r.dev)}</span><span class="s">上位 ${(r.top*100).toFixed(1)}%</span></div>`:"";
+    // 誤差が大きいときは（ ）に推定誤差範囲を添える
+    const rng=(a,b,u="")=>`${f1(a)}〜${f1(b)}${u}`;
+    const est=r.est?`<div class="est"><span class="k">国算理から推定したキミの算理偏差値</span><span class="v">${f1(r.dev)}</span><span class="s">算理の平均 ${f1(r.mean)}点 ／ キミ ${f1(r.score)}点${r.near?` ／ 推定誤差範囲 ${rng(...r.devRange(r.score))}`:""}</span></div>`
+      :r.rankMode&&!r.fifty?`<div class="est"><span class="k">順位から見たキミの偏差値（推定）</span><span class="v">${f1(r.dev)}</span><span class="s">上位 ${(r.top*100).toFixed(1)}%${r.devLo!=null?` ／ 推定誤差範囲 ${rng(r.devLo,r.devHi)}`:""}</span></div>`
+      :r.fifty?`<div class="fifty"><span class="k">平均点と同じ得点なので</span><span class="v">偏差値 50</span></div>`:"";
     const rows=[];
     for(let p=5;p<=50;p+=5){const x=r.score+p;if(r.max&&x>r.max)break;
-      rows.push(`<tr><td class="pl">+${p}点</td><td>${x}<span class="u">点</span></td><td><b>${f1(r.devOf(x))}</b><span class="diff">+${f1(p*r.per)}</span></td></tr>`);
+      rows.push(`<tr><td class="pl">+${p}点</td><td>${x}<span class="u">点</span></td><td><b>${f1(r.devOf(x))}</b><span class="diff">+${f1(p*r.per)}</span>${r.near?`<span class="rng">（${rng(...r.devRange(x))}）</span>`:""}</td></tr>`);
       if(rows.length>=8)break}
+    const nearNote=r.near?`<br>1点で偏差値 +${f2(r.perLo)}〜+${f2(r.perHi)} の幅があります。（ ）の中は推定誤差範囲で、結果は目安だよ。`:"";
     below=`${est}
-   ${r.warn?`<div class="warn">${r.warn}</div>`:""}
+   ${r.warn||r.near?`<div class="warn">${r.warn||""}${nearNote}</div>`:""}
    ${rows.length?`<table class="steps"><thead><tr><th>上げ幅</th><th>得点</th><th>偏差値</th></tr></thead><tbody>${rows.join("")}</tbody></table>`:`<div class="msg">満点のため、これ以上の得点はありません。</div>`}`;
   }
   o.innerHTML=`
@@ -335,7 +384,10 @@ function renderOut(){
     if(!ok){tr.innerHTML=`<span class="pend">上の欄をぜんぶ入れると、偏差値 ${f1(t)} に必要な点数がここに出るよ</span>`;return}
     const need=Math.ceil(r.scoreFor(t)-1e-9),diff=need-r.score;
     if(r.max&&need>r.max){tr.innerHTML=`満点（${r.max}点）でも偏差値 ${f1(r.devOf(r.max))} までです。`;return}
-    tr.innerHTML=diff<=0?`いまの得点ですでに届いています。`:`<b>${need}点</b>（あと <b>${diff}点</b>）で偏差値 ${f1(t)} に届きます。`};
+    let rg="";
+    if(r.near&&diff>0){const [a,b]=r.scoreRange(t).map(v=>Math.ceil(v-1e-9));
+      rg=`<span class="rng">推定誤差範囲：${a}〜${r.max&&b>r.max?"満点でも届かない":b+"点"}</span>`}
+    tr.innerHTML=diff<=0?`いまの得点ですでに届いています。`:`<b>${need}点</b>（あと <b>${diff}点</b>）で偏差値 ${f1(t)} に届きます。${rg}`};
   ti.addEventListener("input",upd);
   const bump=k=>{const t=num(ti.value);const v=(t===null?(ok?Math.round(r.dev):50):t)+k;ti.value=String(Math.round(v*10)/10);upd()};
   document.getElementById("t-up").onclick=()=>bump(1);
@@ -344,9 +396,11 @@ function renderOut(){
 }
 
 function renderOv(){
-  const rows=SUBJ.filter(s=>s.id!=="total").map(s=>{let r=calc(state.data[s.id]);if(r.fifty)r={err:1};
-    return `<tr><td><span class="dot" style="--c:${C(s.id)}"></span>${s.name}</td><td>${r.err?"—":"+"+f2(r.per)}</td><td>${r.err?"—":f1(r.sd/10)+"点"}</td><td>${r.err?"—":"+"+f1(10*r.per)}</td></tr>`}).join("");
+  let anyNear=false;
+  const rows=SUBJ.filter(s=>s.id!=="total").map(s=>{const r=calc(state.data[s.id]),a=r.near?"約":"";if(r.near)anyNear=true;
+    return `<tr><td><span class="dot" style="--c:${C(s.id)}"></span>${s.name}</td><td>${r.err?"—":a+"+"+f2(r.per)}</td><td>${r.err?"—":a+f1(r.sd/10)+"点"}</td><td>${r.err?"—":a+"+"+f1(10*r.per)}</td></tr>`}).join("");
   document.getElementById("ov").innerHTML=`<thead><tr><th>教科</th><th>1点で</th><th>偏差値+1に</th><th>+10点で</th></tr></thead><tbody>${rows}</tbody>`;
+  document.getElementById("ov-near").hidden=!anyNear;
 }
 
 document.getElementById("reset").onclick=()=>{
