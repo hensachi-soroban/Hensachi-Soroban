@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#141c45"/>
+      <stop offset="0.62" stop-color="#2b3a86"/>
+      <stop offset="1" stop-color="#d9798a"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffd6e0" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#ffd6e0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bead" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff7ea"/>
+      <stop offset="1" stop-color="#d9c7a6"/>
+    </linearGradient>
+    <g id="petal"><path d="M0,0 C-24,-18 -30,-52 -12,-74 L0,-64 L12,-74 C30,-52 24,-18 0,0 Z"/></g>
+    <g id="bd"><polygon points="-34,0 -15,-17 15,-17 34,0 15,17 -15,17"/></g>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#sky)"/>
+  <g fill="#ffffff" opacity="0.7">
+    <circle cx="96" cy="92" r="3"/><circle cx="168" cy="64" r="2"/><circle cx="250" cy="110" r="2.5"/><circle cx="70" cy="190" r="2"/><circle cx="300" cy="58" r="2"/>
+  </g>
+  <!-- rods -->
+  <g stroke="#e9dcc2" stroke-opacity="0.45" stroke-width="5" stroke-linecap="round">
+    <line x1="112" y1="210" x2="112" y2="410"/>
+    <line x1="196" y1="170" x2="196" y2="410"/>
+    <line x1="280" y1="130" x2="280" y2="410"/>
+  </g>
+  <!-- rising path -->
+  <path d="M112 352 Q160 330 196 290 Q236 248 280 226 Q330 200 374 160" fill="none" stroke="#ffffff" stroke-opacity="0.75" stroke-width="6" stroke-linecap="round" stroke-dasharray="2 16"/>
+  <!-- beads -->
+  <g fill="url(#bead)" stroke="#8c6a3c" stroke-width="3">
+    <use href="#bd" x="112" y="352"/>
+    <use href="#bd" x="196" y="290"/>
+  </g>
+  <use href="#bd" x="280" y="226" fill="#e2453b" stroke="#8f1f1a" stroke-width="3"/>
+  <!-- frame beam -->
+  <rect x="64" y="404" width="384" height="22" rx="11" fill="#7a4a24"/>
+  <rect x="64" y="404" width="384" height="8" rx="4" fill="#a8703f"/>
+  <!-- sakura -->
+  <circle cx="384" cy="146" r="110" fill="url(#glow)"/>
+  <g transform="translate(384 146) scale(1.05)" fill="#ffc2d1" stroke="#e8869e" stroke-width="3" stroke-linejoin="round">
+    <use href="#petal"/><use href="#petal" transform="rotate(72)"/><use href="#petal" transform="rotate(144)"/><use href="#petal" transform="rotate(216)"/><use href="#petal" transform="rotate(288)"/>
+  </g>
+  <circle cx="384" cy="146" r="14" fill="#fff4d6" stroke="#e8869e" stroke-width="2"/>
+  <g fill="#e2453b"><circle cx="384" cy="128" r="4"/><circle cx="401" cy="141" r="4"/><circle cx="395" cy="161" r="4"/><circle cx="373" cy="161" r="4"/><circle cx="367" cy="141" r="4"/></g>
+</svg>
